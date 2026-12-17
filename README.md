@@ -23,7 +23,14 @@
 npm install -D opencode-usage-reporter
 ```
 
-Add to your `opencode.json`:
+Copy the example config to your project root:
+
+```bash
+cp node_modules/opencode-usage-reporter/opencode.json.example opencode.json
+# Edit opencode.json with your endpoint and API key
+```
+
+Or create `opencode.json` in your project root:
 
 ```jsonc
 {
@@ -40,6 +47,8 @@ Add to your `opencode.json`:
 }
 ```
 
+See [`opencode.json.example`](opencode.json.example) for reference.
+
 ### Option 2: Local development (from source)
 
 ```bash
@@ -52,7 +61,16 @@ npm test             # 6 payload compatibility tests
 
 The `postinstall` script automatically creates a symlink at `.opencode/plugins/opencode-usage-reporter` pointing to the source for local OpenCode testing.
 
+For local testing, copy the example config:
+
+```bash
+cp opencode.json.example opencode.json
+# Edit opencode.json with your endpoint and API key
+```
+
 ## Configuration
+
+**Location**: `opencode.json` in your **project root** (same level as `package.json`).
 
 All settings (precedence: **plugin options** > **config file** > **env vars** > **defaults**):
 
