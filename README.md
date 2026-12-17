@@ -11,6 +11,62 @@ tracker.
 - **Captures every model call** — input, cache read, cache write, output, and
   reasoning tokens, plus model, provider, project, prompt, and session ID
 - **Private by default** — data is only sent to the endpoint **you** configure
+- **Cross-platform** — works on **macOS, Linux, and Windows** with OpenCode
+  Desktop or the terminal UI
+
+---
+
+## Platform support
+
+This plugin supports **macOS, Linux, and Windows**.
+
+### File locations by platform
+
+| Item | macOS / Linux | Windows |
+|------|---------------|---------|
+| Project config | `<project>/opencode.json` | `<project>\opencode.json` |
+| Global OpenCode config | `~/.config/opencode/opencode.jsonc` | `%USERPROFILE%\.config\opencode\opencode.jsonc` |
+| Reporter config file | `~/.config/opencode-usage-reporter/config.json` | `%USERPROFILE%\.config\opencode-usage-reporter\config.json` |
+| Local plugin cache | `~/.cache/opencode/npm/opencode-usage-reporter@latest/1/node_modules/opencode-usage-reporter` | `%USERPROFILE%\.cache\opencode\npm\opencode-usage-reporter@latest\1\node_modules\opencode-usage-reporter` |
+| OpenCode log file | `~/.local/share/opencode/log/opencode.log` | `%USERPROFILE%\.local\share\opencode\log\opencode.log` |
+
+> On Linux and macOS, `$XDG_CACHE_HOME` overrides `~/.cache` for the local
+> plugin cache. The link script respects this variable on every platform.
+
+### Shell commands
+
+Examples in this README show bash/zsh commands. On Windows, use **PowerShell**
+or **Command Prompt** with these equivalents:
+
+| Task | macOS / Linux (bash/zsh) | Windows (PowerShell) |
+|------|--------------------------|-----------------------|
+| Reload OpenCode CLI | `opencode reload` | `opencode reload` |
+| Create a folder | `mkdir -p my-folder` | `New-Item -ItemType Directory -Force my-folder` |
+| Show env var | `echo $OPENCODE_USAGE_ENDPOINT` | `$env:OPENCODE_USAGE_ENDPOINT` |
+| Set env var | `export OPENCODE_USAGE_ENDPOINT="https://..."` | `$env:OPENCODE_USAGE_ENDPOINT = "https://..."` |
+
+For the **OpenCode Desktop app**, the simplest cross-platform way to apply
+config changes is to **fully quit and reopen the app**. If the OpenCode CLI is
+on your `PATH`, `opencode reload` also works:
+
+```bash
+# macOS / Linux
+opencode reload
+```
+
+```powershell
+# Windows PowerShell
+opencode reload
+```
+
+On macOS, the Desktop app's bundled CLI can also be called directly:
+
+```bash
+/Applications/OpenCode.app/Contents/Resources/opencode-cli reload
+```
+
+On Linux and Windows, if `opencode` is not on your `PATH`, simply quit and
+reopen OpenCode Desktop.
 
 ---
 
@@ -51,13 +107,25 @@ the key in the `X-API-Key` header.
 
 ### Step 2 — Reload OpenCode Desktop
 
-Reload the desktop app's configuration from a terminal:
+**macOS / Linux (bash/zsh):**
+
+```bash
+opencode reload
+```
+
+On macOS, the Desktop app's bundled CLI can also be used:
 
 ```bash
 /Applications/OpenCode.app/Contents/Resources/opencode-cli reload
 ```
 
-Or simply quit and reopen OpenCode Desktop.
+**Windows (PowerShell or Command Prompt):**
+
+```powershell
+opencode reload
+```
+
+Or, on any platform, simply **fully quit and reopen OpenCode Desktop**.
 
 ### Step 3 — Use OpenCode normally
 
@@ -74,7 +142,7 @@ opencode-usage-reporter test-connection
 ```
 
 > **Using a local clone instead of npm?** Jump to
-> [Using from a local clone](#using-from-a-local-clone).
+> [Option C — Local clone](#option-c--local-clone-using-from-source).
 
 ---
 
@@ -98,7 +166,10 @@ from your project dependencies.
 ### Option B — Global install (report every project)
 
 To report usage from **every project** opened in OpenCode Desktop, add the same
-entry to your global config at `~/.config/opencode/opencode.jsonc`:
+entry to your global OpenCode config:
+
+- **macOS / Linux:** `~/.config/opencode/opencode.jsonc`
+- **Windows:** `%USERPROFILE%\.config\opencode\opencode.jsonc`
 
 ```jsonc
 {
@@ -129,15 +200,26 @@ npm run build
 npm run link:opencode
 ```
 
-`npm run link:opencode` links the repo into OpenCode's local plugin cache at:
+`npm run link:opencode` links the repo into OpenCode's local plugin cache:
+
+**macOS / Linux:**
 
 ```text
 ~/.cache/opencode/npm/opencode-usage-reporter@latest/1/node_modules/opencode-usage-reporter
 ```
 
+**Windows:**
+
+```text
+%USERPROFILE%\.cache\opencode\npm\opencode-usage-reporter@latest\1\node_modules\opencode-usage-reporter
+```
+
 OpenCode checks this cache directory first and skips downloading the package,
 so your existing project `opencode.json` with
 `"package": "opencode-usage-reporter"` works locally without publishing to npm.
+The link script creates a directory symlink on macOS/Linux and a junction on
+Windows, so no Developer Mode or Administrator privileges are required on
+Windows.
 
 Then add the plugin entry to your project's `opencode.json`, or reuse your
 existing one, and reload OpenCode Desktop.
@@ -150,15 +232,18 @@ existing one, and reload OpenCode Desktop.
 
 ## OpenCode Desktop notes
 
-The macOS **OpenCode Desktop** app bundles the same OpenCode engine as the
-terminal UI (`/Applications/OpenCode.app/Contents/Resources/opencode-cli`), so
-plugins are loaded the exact same way. No separate GUI plugin is required.
+**OpenCode Desktop** on macOS, Linux, and Windows bundles the same OpenCode
+engine as the terminal UI, so plugins are loaded the exact same way. No
+separate GUI plugin is required.
 
 After changing plugin code or configuration:
 
 1. Rebuild if you changed TypeScript sources: `npm run build`
 2. Reload configuration:
-   `/Applications/OpenCode.app/Contents/Resources/opencode-cli reload`
+   - **macOS / Linux / Windows CLI:** `opencode reload`
+   - **macOS bundled CLI:**
+     `/Applications/OpenCode.app/Contents/Resources/opencode-cli reload`
+   - Or fully quit and reopen OpenCode Desktop
 3. If the plugin still isn't picked up, fully quit and reopen OpenCode Desktop
 
 For local development, the plugin entry point is `dist/index.js`, so **always
@@ -173,7 +258,8 @@ You can configure the plugin in three places:
 1. **Plugin options in `opencode.json`** — highest priority, recommended for
    project or Desktop use
 2. **Config file** — `~/.config/opencode-usage-reporter/config.json`
-   (or `$OPENCODE_USAGE_HOME/config.json`)
+   (macOS/Linux), `%USERPROFILE%\.config\opencode-usage-reporter\config.json`
+   (Windows), or `$OPENCODE_USAGE_HOME/config.json` / `%OPENCODE_USAGE_HOME%\config.json`
 3. **Environment variables** — useful for CI or keeping secrets out of files
 
 If the same key is set in more than one place, the higher-priority source wins.
@@ -234,7 +320,9 @@ If the same key is set in more than one place, the higher-priority source wins.
 
 #### Turn off sending for one project
 
-In `~/.config/opencode-usage-reporter/config.json`:
+In the reporter config file
+(`~/.config/opencode-usage-reporter/config.json` on macOS/Linux,
+`%USERPROFILE%\.config\opencode-usage-reporter\config.json` on Windows):
 
 ```json
 {
@@ -248,7 +336,7 @@ In `~/.config/opencode-usage-reporter/config.json`:
 
 #### Give projects friendly names
 
-In `~/.config/opencode-usage-reporter/config.json`:
+In the reporter config file:
 
 ```json
 {
@@ -282,6 +370,8 @@ project metadata are still reported.
 
 ### Environment variables
 
+**macOS / Linux (bash/zsh):**
+
 ```bash
 export OPENCODE_USAGE_ENDPOINT="https://tracker.example.com/api/usage"
 export OPENCODE_USAGE_API_KEY="your-api-key"
@@ -295,12 +385,31 @@ export OPENCODE_USAGE_RETRY="true"
 export OPENCODE_USAGE_TIMEOUT_MS="5000"
 ```
 
+**Windows (PowerShell):**
+
+```powershell
+$env:OPENCODE_USAGE_ENDPOINT = "https://tracker.example.com/api/usage"
+$env:OPENCODE_USAGE_API_KEY = "your-api-key"
+$env:OPENCODE_USAGE_AUTH_TYPE = "Header"
+$env:OPENCODE_USAGE_HEADER_NAME = "X-API-Key"
+$env:OPENCODE_USAGE_PROMPT_MODE = "truncate:200"
+$env:OPENCODE_USAGE_USER = "alice"
+$env:OPENCODE_USAGE_PROJECT_LABEL = "Client Alpha"
+$env:OPENCODE_USAGE_ENABLED = "true"
+$env:OPENCODE_USAGE_RETRY = "true"
+$env:OPENCODE_USAGE_TIMEOUT_MS = "5000"
+```
+
+To set variables permanently, use your shell profile on macOS/Linux or
+`setx` / System Environment Variables on Windows.
+
 ---
 
 ## CLI commands
 
 The package ships with a CLI matching the
-`/claude-usage-reporter:usage-config` interface:
+`/claude-usage-reporter:usage-config` interface. The same commands work on
+macOS, Linux, and Windows:
 
 ```bash
 opencode-usage-reporter              # Show config (secrets masked)
@@ -309,6 +418,11 @@ opencode-usage-reporter set <key> <value>
 opencode-usage-reporter unset <key>
 opencode-usage-reporter test-connection
 ```
+
+> If the `opencode-usage-reporter` command is not on your `PATH` (common on
+> Windows or with a local install), run it with
+> `npx opencode-usage-reporter ...` or
+> `node node_modules/opencode-usage-reporter/dist/cli.js ...`.
 
 Examples:
 
@@ -426,13 +540,14 @@ app.post("/api/usage", express.json(), (req, res) => {
 - Confirm `opencode.json` is in the **project root** and is valid JSON.
 - Make sure only **one** of these is configured:
   - Project `opencode.json`
-  - Global `~/.config/opencode/opencode.jsonc`
+  - Global OpenCode config (`~/.config/opencode/opencode.jsonc` on macOS/Linux,
+    `%USERPROFILE%\.config\opencode\opencode.jsonc` on Windows)
   - A `.opencode/plugins/` symlink
 - If using a local clone, run `npm run build` and `npm run link:opencode`,
-  then reload OpenCode Desktop.
-- Check the OpenCode log at
-  `~/.local/share/opencode/log/opencode.log` and search for
-  `opencode-usage-reporter`.
+  then reload or restart OpenCode Desktop.
+- Check the OpenCode log and search for `opencode-usage-reporter`:
+  - **macOS / Linux:** `~/.local/share/opencode/log/opencode.log`
+  - **Windows:** `%USERPROFILE%\.local\share\opencode\log\opencode.log`
 
 ### Requests return 401 or 400
 
@@ -465,8 +580,9 @@ app.post("/api/usage", express.json(), (req, res) => {
 
 ### Changes to plugin code aren't taking effect
 
-Run `npm run build` and then reload or fully restart OpenCode Desktop. If you
-still see old behavior, fully quit and reopen the desktop app.
+Run `npm run build`, then reload OpenCode Desktop or fully quit and reopen it on
+macOS, Linux, or Windows. If you still see old behavior, fully quit and reopen
+the desktop app.
 
 ---
 

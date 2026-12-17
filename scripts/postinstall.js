@@ -49,7 +49,7 @@ try {
     rmSync(TARGET, { recursive: true, force: true })
   } catch {}
 
-  symlinkSync(PKG_ROOT, TARGET, "dir")
+  symlinkSync(PKG_ROOT, TARGET, process.platform === "win32" ? "junction" : "dir")
 
   console.log("✅ Local OpenCode plugin linked!")
   console.log(`   ${TARGET} -> ${PKG_ROOT}`)
