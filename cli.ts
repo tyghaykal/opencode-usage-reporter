@@ -6,7 +6,7 @@
 import { CONFIG_DIR, CONFIG_FILE, DEFAULTS, ENV_KEYS, VALID_AUTH_TYPES, VALID_PROMPT_MODES, normalizeAuthType, normalizePromptMode, normalizeBool, normalizeTimeout, normalizeEndpoint, maskConfig, writeConfigFile, readConfigFile } from "./src/config.js"
 
 const SECRET_KEYS = new Set(["apiKey"])
-const CONFIG_KEYS = ["endpoint", "apiKey", "authType", "headerName", "user", "projectLabel", "promptMode", "enabled", "retry", "timeoutMs", "projectLabels", "projects"] as const
+const CONFIG_KEYS = ["endpoint", "apiKey", "authType", "headerName", "user", "projectLabel", "promptMode", "enabled", "retry", "timeoutMs", "reportAllProjects", "projectLabels", "projects"] as const
 
 async function showConfig(): Promise<void> {
   const fileConfig = await readConfigFile()
@@ -62,6 +62,7 @@ async function setConfig(key: string, value: string): Promise<void> {
       break
     case "enabled":
     case "retry":
+    case "reportAllProjects":
       typedValue = value.toLowerCase() === "true"
       break
     case "timeoutMs":
@@ -204,6 +205,7 @@ Config keys:
   promptMode        full | none | truncate:N (default: full)
   enabled           true | false (default: true)
   retry             true | false (default: true)
+  reportAllProjects true | false (default: false; true reports every project)
   timeoutMs         Request timeout in ms (default: 5000)
 
 File-only (edit ~/.config/opencode-usage-reporter/config.json):

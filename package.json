@@ -1,6 +1,6 @@
 {
   "name": "opencode-usage-reporter",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "1:1 payload-compatible OpenCode usage reporter matching claude-usage-reporter format. Works with ANY provider (Go, BYOK, custom endpoints).",
   "type": "module",
   "main": "dist/index.js",

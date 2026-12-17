@@ -6,6 +6,7 @@
 import { Plugin } from "@opencode/plugin/effect"
 import { Effect, Stream } from "effect"
 import { readFileSync } from "node:fs"
+import { resolve, sep } from "node:path"
 import { buildEffectiveConfig, readConfigFile, writeConfigFile, DEFAULTS, ENV_KEYS, normalizeEndpoint, normalizeAuthType, normalizePromptMode, normalizeBool, normalizeTimeout, maskConfig, CONFIG_KEYS } from "./src/config.js"
 import { getEffectiveProjectConfig } from "./src/config.js"
 import { handleSubagentEvent, handleSessionCreated, getParentSessionId } from "./src/subagent.js"
@@ -50,6 +51,7 @@ export interface PluginConfig {
   timeoutMs?: number
   projectLabels?: Record<string, string>
   projects?: Record<string, Partial<PluginConfig>>
+  reportAllProjects?: boolean
 }
 
 export type RequiredPluginConfig = Required<PluginConfig>
@@ -168,6 +170,42 @@ export function getProjectName(cwd: string): string {
 
 export function getProjectLabel(config: RequiredPluginConfig, project: string): string {
   return config.projectLabels[project] || config.projectLabel || project
+}
+
+/**
+ * OpenCode plugins run inside the shared server and can receive events from
+ * every loaded project location. When this plugin is configured from a project,
+ * report only that project (and its worktrees) unless explicitly allowed.
+ */
+export function shouldReportLocation(
+  pluginLocation: any,
+  eventLocation: any,
+  reportAllProjects = false
+): boolean {
+  if (reportAllProjects) return true
+
+  const pluginProject = pluginLocation?.project
+  const pluginProjectId = pluginProject?.id
+  const pluginDirectory =
+    pluginProject?.canonical || pluginProject?.directory || pluginLocation?.directory
+
+  // Global/config-directory plugin instances have no project binding; keep the
+  // old report-everywhere behavior for those installations.
+  if (!pluginProjectId && !pluginProject?.canonical && !pluginProject?.directory) return true
+
+  const eventProjectId = eventLocation?.project?.id
+  if (eventProjectId && pluginProjectId) return eventProjectId === pluginProjectId
+
+  const eventDirectory = eventLocation?.directory
+  if (!eventDirectory || !pluginDirectory) return true
+
+  const eventPath = resolve(eventDirectory)
+  const pluginPath = resolve(pluginDirectory)
+  return (
+    eventPath === pluginPath ||
+    eventPath.startsWith(pluginPath + sep) ||
+    pluginPath.startsWith(eventPath + sep)
+  )
 }
 
 export { getEffectiveProjectConfig } from "./src/config.js"
@@ -502,6 +540,11 @@ function handleAllEvents(
   storage: any
 ): Effect.Effect<void> {
   return Effect.gen(function* () {
+    const eventLocation = event.location ?? event.data?.location
+    if (!shouldReportLocation(ctx.location, eventLocation, baseConfig.reportAllProjects)) {
+      return
+    }
+
     const sessionId = event.data?.sessionID
 
     if (event.type === "session.created") {

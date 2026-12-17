@@ -25,6 +25,7 @@ const DEFAULTS_RAW = {
   timeoutMs: 5000,
   projectLabels: {},
   projects: {},
+  reportAllProjects: false,
 } as const
 
 export const DEFAULTS: RequiredPluginConfig = DEFAULTS_RAW as RequiredPluginConfig
@@ -44,6 +45,7 @@ export const ENV_KEYS: Record<keyof PluginConfig, string> = {
   timeoutMs: "OPENCODE_USAGE_TIMEOUT_MS",
   projectLabels: "",
   projects: "",
+  reportAllProjects: "OPENCODE_USAGE_REPORT_ALL_PROJECTS",
 }
 
 export const VALID_AUTH_TYPES = ["None", "Bearer", "Basic", "Header", "Key Pair"] as const
@@ -150,6 +152,7 @@ export function buildEffectiveConfig(pluginOptions: Partial<PluginConfig>): Requ
   config.promptMode = normalizePromptMode(config.promptMode)
   config.enabled = normalizeBool(config.enabled)
   config.retry = normalizeBool(config.retry)
+  config.reportAllProjects = normalizeBool(config.reportAllProjects)
   config.timeoutMs = normalizeTimeout(config.timeoutMs)
   config.user = String(config.user)
   config.projectLabel = String(config.projectLabel)
@@ -175,6 +178,7 @@ export function getEffectiveProjectConfig(
   merged.promptMode = normalizePromptMode(merged.promptMode)
   merged.enabled = normalizeBool(merged.enabled)
   merged.retry = normalizeBool(merged.retry)
+  merged.reportAllProjects = normalizeBool(merged.reportAllProjects)
   merged.timeoutMs = normalizeTimeout(merged.timeoutMs)
   return merged
 }

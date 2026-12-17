@@ -279,6 +279,7 @@ If the same key is set in more than one place, the higher-priority source wins.
 | `promptMode` | `full\|none\|truncate:N` | `full` | Controls whether prompt text is sent |
 | `enabled` | boolean | `true` | Turn reporting on or off |
 | `retry` | boolean | `true` | Queue failed sends and retry on next startup |
+| `reportAllProjects` | boolean | `false` | Report sessions from every project, not only the plugin's project |
 | `timeoutMs` | number | `5000` | Request timeout in milliseconds |
 | `projectLabels` | object | `{}` | Per-project label overrides (**file-only**) |
 | `projects` | object | `{}` | Per-project config overrides (**file-only**) |
@@ -314,6 +315,30 @@ If the same key is set in more than one place, the higher-priority source wins.
         "endpoint": "https://tracker.example.com/api/usage",
         "apiKey": "your-api-key",
         "authType": "Bearer"
+      }
+    }
+  ]
+}
+```
+
+#### Only report the configured project
+
+By default, a project-level plugin reports only sessions from the project that
+loaded it, including that project's worktrees. This is important because
+OpenCode Desktop runs one shared server, and server plugins can otherwise see
+events from every open project window.
+
+To report every project instead, set:
+
+```json
+{
+  "plugins": [
+    {
+      "package": "opencode-usage-reporter",
+      "options": {
+        "endpoint": "https://tracker.example.com/api/usage",
+        "apiKey": "your-api-key",
+        "reportAllProjects": true
       }
     }
   ]

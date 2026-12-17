@@ -9,6 +9,7 @@ import {
   applyPromptMode,
   resolveProvider,
   getProjectName,
+  shouldReportLocation,
 } from "../index.js"
 import { claimTurnKey } from "../src/dedup.js"
 
@@ -117,6 +118,72 @@ describe("Payload compatibility with claude-usage-reporter", () => {
 
     assert.strictEqual(results.filter(Boolean).length, 1)
     assert.strictEqual(data["opencode-usage-reporter"].state.lastTurnKey, key)
+  })
+})
+
+describe("Project scoping", () => {
+  const pluginLocation = {
+    directory: "/home/user/projects/my-app",
+    project: {
+      id: "proj_my_app",
+      directory: "/home/user/projects/my-app",
+      canonical: "/home/user/projects/my-app",
+    },
+  }
+
+  it("reports events from the same project id", () => {
+    assert.strictEqual(
+      shouldReportLocation(pluginLocation, {
+        directory: "/home/user/projects/my-app",
+        project: { id: "proj_my_app", directory: "/home/user/projects/my-app", canonical: "/home/user/projects/my-app" },
+      }),
+      true
+    )
+  })
+
+  it("reports events from worktrees of the same project id", () => {
+    assert.strictEqual(
+      shouldReportLocation(pluginLocation, {
+        directory: "/home/user/.local/share/opencode/worktree/proj_my_app/wrk_123",
+        project: { id: "proj_my_app", directory: "/home/user/projects/my-app", canonical: "/home/user/projects/my-app" },
+      }),
+      true
+    )
+  })
+
+  it("rejects events from another project", () => {
+    assert.strictEqual(
+      shouldReportLocation(pluginLocation, {
+        directory: "/home/user/projects/other-app",
+        project: { id: "proj_other", directory: "/home/user/projects/other-app", canonical: "/home/user/projects/other-app" },
+      }),
+      false
+    )
+  })
+
+  it("falls back to directory containment when project ids are unavailable", () => {
+    assert.strictEqual(
+      shouldReportLocation(pluginLocation, { directory: "/home/user/projects/my-app/packages/web" }),
+      true
+    )
+    assert.strictEqual(
+      shouldReportLocation(pluginLocation, { directory: "/home/user/projects/other-app" }),
+      false
+    )
+  })
+
+  it("reports all locations when explicitly enabled", () => {
+    assert.strictEqual(
+      shouldReportLocation(pluginLocation, { directory: "/somewhere/else" }, true),
+      true
+    )
+  })
+
+  it("reports all locations for plugin instances without a project binding", () => {
+    assert.strictEqual(
+      shouldReportLocation({ directory: "/home/user/.config/opencode" }, { directory: "/home/user/projects/other-app" }),
+      true
+    )
   })
 })
 
