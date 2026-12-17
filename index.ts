@@ -9,6 +9,7 @@ import { readFileSync } from "node:fs"
 import { buildEffectiveConfig, readConfigFile, writeConfigFile, DEFAULTS, ENV_KEYS, normalizeEndpoint, normalizeAuthType, normalizePromptMode, normalizeBool, normalizeTimeout, maskConfig, CONFIG_KEYS } from "./src/config.js"
 import { getEffectiveProjectConfig } from "./src/config.js"
 import { handleSubagentEvent, handleSessionCreated, getParentSessionId } from "./src/subagent.js"
+import { claimTurnKey, withGlobalLock } from "./src/dedup.js"
 
 // ============================================================================
 // Types — matching claude-usage-reporter payload exactly
@@ -342,29 +343,33 @@ async function sendPayload(payload: UsagePayload, config: RequiredPluginConfig):
 
 async function flushQueue(storage: any, config: RequiredPluginConfig): Promise<void> {
   if (!config.retry || !config.endpoint) return
-  const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
-  const queue: QueuedPayload[] = data[QUEUE_KEY] ?? []
-  if (queue.length === 0) return
+  await withGlobalLock(async () => {
+    const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
+    const queue: QueuedPayload[] = data[QUEUE_KEY] ?? []
+    if (queue.length === 0) return
 
-  const remaining: QueuedPayload[] = []
-  for (const item of queue) {
-    if (item.attempts >= MAX_RETRIES) continue
-    const ok = await sendPayload(item.payload, config)
-    if (!ok) remaining.push({ ...item, attempts: item.attempts + 1 })
-  }
-  data[QUEUE_KEY] = remaining
-  await storage.set(STORAGE_NAMESPACE, data)
+    const remaining: QueuedPayload[] = []
+    for (const item of queue) {
+      if (item.attempts >= MAX_RETRIES) continue
+      const ok = await sendPayload(item.payload, config)
+      if (!ok) remaining.push({ ...item, attempts: item.attempts + 1 })
+    }
+    data[QUEUE_KEY] = remaining
+    await storage.set(STORAGE_NAMESPACE, data)
+  })
 }
 
 async function queueOrSend(storage: any, payload: UsagePayload, config: RequiredPluginConfig): Promise<void> {
   if (!config.endpoint) return
   const ok = await sendPayload(payload, config)
   if (!ok && config.retry) {
-    const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
-    const queue: QueuedPayload[] = data[QUEUE_KEY] ?? []
-    queue.push({ payload, attempts: 1, timestamp: Date.now() })
-    data[QUEUE_KEY] = queue.slice(-MAX_QUEUE_SIZE)
-    await storage.set(STORAGE_NAMESPACE, data)
+    await withGlobalLock(async () => {
+      const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
+      const queue: QueuedPayload[] = data[QUEUE_KEY] ?? []
+      queue.push({ payload, attempts: 1, timestamp: Date.now() })
+      data[QUEUE_KEY] = queue.slice(-MAX_QUEUE_SIZE)
+      await storage.set(STORAGE_NAMESPACE, data)
+    })
   }
 }
 
@@ -373,14 +378,18 @@ async function queueOrSend(storage: any, payload: UsagePayload, config: Required
 // ============================================================================
 
 async function getState(storage: any): Promise<PluginState> {
-  const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
-  return data[STATE_KEY] ?? {}
+  return withGlobalLock(async () => {
+    const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
+    return data[STATE_KEY] ?? {}
+  })
 }
 
 async function saveState(storage: any, state: PluginState): Promise<void> {
-  const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
-  data[STATE_KEY] = state
-  await storage.set(STORAGE_NAMESPACE, data)
+  await withGlobalLock(async () => {
+    const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
+    data[STATE_KEY] = state
+    await storage.set(STORAGE_NAMESPACE, data)
+  })
 }
 
 // ============================================================================
@@ -536,10 +545,10 @@ function handleAllEvents(
         const provider = turnState.provider || (event.data?.baseUrl ? resolveProvider(event.data.baseUrl) : md.provider) || "opencode"
 
         const turnKey = makeTurnKey(sessionId, tokens)
-        const pluginState = yield* Effect.promise(() => getState(storage))
-        if (pluginState.lastTurnKey === turnKey) break
-        pluginState.lastTurnKey = turnKey
-        yield* Effect.promise(() => saveState(storage, pluginState))
+        const claimed = yield* Effect.promise(() =>
+          claimTurnKey(storage, STORAGE_NAMESPACE, STATE_KEY, "lastTurnKey", turnKey)
+        )
+        if (!claimed) break
 
         const prompt = yield* Effect.promise(() => fetchPromptText(ctx.session, sessionId))
 

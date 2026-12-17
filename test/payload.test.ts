@@ -10,6 +10,7 @@ import {
   resolveProvider,
   getProjectName,
 } from "../index.js"
+import { claimTurnKey } from "../src/dedup.js"
 
 describe("Payload compatibility with claude-usage-reporter", () => {
   const baseTokens = {
@@ -92,6 +93,30 @@ describe("Payload compatibility with claude-usage-reporter", () => {
   it("extracts project name from git repo", () => {
     // This would need a real git repo to test properly
     assert.strictEqual(getProjectName("/home/user/my-repo"), "my-repo")
+  })
+
+  it("claims a turn key only once even with concurrent handlers", async () => {
+    let data: Record<string, any> = {}
+    const storage = {
+      async get(key: string) {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        return data[key]
+      },
+      async set(key: string, value: any) {
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        data[key] = value
+      },
+    }
+    const key = `ses_concurrent_${Date.now()}:100`
+
+    const results = await Promise.all(
+      Array.from({ length: 5 }, () =>
+        claimTurnKey(storage, "opencode-usage-reporter", "state", "lastTurnKey", key)
+      )
+    )
+
+    assert.strictEqual(results.filter(Boolean).length, 1)
+    assert.strictEqual(data["opencode-usage-reporter"].state.lastTurnKey, key)
   })
 })
 

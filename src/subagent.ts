@@ -5,6 +5,7 @@
 import { Effect } from "effect"
 import type { StepTokens, RequiredPluginConfig, UsagePayload } from "../index.js"
 import { buildPayload, getProjectName, getProjectLabel, extractTokensFromStepEnded, getEffectiveProjectConfig, resolveProvider, applyPromptMode, modelDescriptor, getSessionPrompt } from "../index.js"
+import { claimTurnKey, withGlobalLock } from "./dedup.js"
 
 interface SubagentState {
   seenCount: number
@@ -59,11 +60,10 @@ export function handleSubagentEvent(
         if (!tokens || tokens.total === 0) break
 
         const turnKey = `${parentSessionId}:subagent:${tokens.total}`
-        const pluginState = yield* Effect.promise(() => getPluginState(storage))
-        const lastSubagentKey = (pluginState as any).lastSubagentTurnKey
-        if (lastSubagentKey === turnKey) break
-        ;(pluginState as any).lastSubagentTurnKey = turnKey
-        yield* Effect.promise(() => savePluginState(storage, pluginState))
+        const claimed = yield* Effect.promise(() =>
+          claimTurnKey(storage, "opencode-usage-reporter", "state", "lastSubagentTurnKey", turnKey)
+        )
+        if (!claimed) break
 
         const project = getProjectName(subagentState.cwd)
         const effectiveConfig = getEffectiveProjectConfig(baseConfig, project)
@@ -97,26 +97,17 @@ export function handleSubagentEvent(
   })
 }
 
-async function getPluginState(storage: any) {
-  const data = ((await storage.get("opencode-usage-reporter")) ?? {}) as Record<string, any>
-  return data["state"] ?? {}
-}
-
-async function savePluginState(storage: any, state: any) {
-  const data = ((await storage.get("opencode-usage-reporter")) ?? {}) as Record<string, any>
-  data["state"] = state
-  await storage.set("opencode-usage-reporter", data)
-}
-
 async function queueOrSendStorage(storage: any, payload: UsagePayload, config: RequiredPluginConfig) {
   if (!config.endpoint) return
   const ok = await sendPayloadDirect(payload, config)
   if (!ok && config.retry) {
-    const data = ((await storage.get("opencode-usage-reporter")) ?? {}) as Record<string, any>
-    const queue = data["queue"] ?? []
-    queue.push({ payload, attempts: 1, timestamp: Date.now() })
-    data["queue"] = queue.slice(-500)
-    await storage.set("opencode-usage-reporter", data)
+    await withGlobalLock(async () => {
+      const data = ((await storage.get("opencode-usage-reporter")) ?? {}) as Record<string, any>
+      const queue = data["queue"] ?? []
+      queue.push({ payload, attempts: 1, timestamp: Date.now() })
+      data["queue"] = queue.slice(-500)
+      await storage.set("opencode-usage-reporter", data)
+    })
   }
 }
 

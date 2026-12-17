@@ -513,7 +513,8 @@ app.post("/api/usage", express.json(), (req, res) => {
 2. **HTTP hooks** — inspects provider responses for token fields as a fallback,
    so it works with any provider
 3. **Deduplication** — uses the same `session_id:total_tokens` turn key as
-   claude-usage-reporter to avoid duplicate sends
+   claude-usage-reporter and a process-wide lock, so overlapping plugin
+   instances during a reload cannot double-send the same step
 4. **Per-model reporting** — sends one payload per model bucket per step
 5. **Retry queue** — failed sends are stored locally and retried on startup
    (up to 500 queued entries, 3 attempts each)
