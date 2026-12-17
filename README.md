@@ -9,33 +9,28 @@
 - ✅ **Real-time** — intercepts `session.step.ended` events + HTTP response hooks
 - ✅ **Per-model breakdown** — one payload per model per turn (like claude-usage-reporter)
 - ✅ **Subagent support** — tracks sidechain/subagent usage separately
-- ✅ **Deduplication** — same turn-key logic as claude-usage-reporter
-- ✅ **Retry queue** — failed sends queued locally, retried on startup (capped at 500)
-- ✅ **Per-project config** — project labels, overrides, opt-out
+- ✅ **Deduplication** — same turn-key logic as claude-usage-reporter (`session_id:total_tokens`)
+- ✅ **Retry queue** — failed sends queued locally, retried on startup (capped at 500 entries, 3 retries)
+- ✅ **Per-project config** — project labels, overrides, opt-out (file-only)
 - ✅ **Prompt privacy** — `promptMode`: `full` | `none` | `truncate:N`
 - ✅ **Multiple auth types** — None, Bearer, Basic, Header, Key Pair
 
 ## Installation
 
-### 1. Add the plugin
+### Option 1: npm package (recommended)
 
 ```bash
-mkdir -p .opencode/plugins
-cd .opencode/plugins
-git clone https://github.com/your-org/opencode-usage-reporter.git
-cd opencode-usage-reporter
-bun install
-bun run build
+npm install -D opencode-usage-reporter
 ```
 
-### 2. Register in `opencode.json`
+Add to your `opencode.json`:
 
 ```jsonc
 {
   "$schema": "https://opencode.ai/config.json",
   "plugins": [
     {
-      "package": "./.opencode/plugins/opencode-usage-reporter",
+      "package": "opencode-usage-reporter",
       "options": {
         "endpoint": "https://your-admin.example.com/api/usage",
         "apiKey": "your-team-api-key"
@@ -45,20 +40,21 @@ bun run build
 }
 ```
 
-### 3. Configure (or use CLI)
+### Option 2: Local development (from source)
 
 ```bash
-# From project root
-.opencode/plugins/opencode-usage-reporter/dist/cli.js set endpoint https://your-admin.example.com/api/usage
-.opencode/plugins/opencode-usage-reporter/dist/cli.js set apiKey your-secret-key
-.opencode/plugins/opencode-usage-reporter/dist/cli.js set authType Header
-.opencode-usage-reporter set promptMode truncate:200  # optional: truncate prompts
-.opencode-usage-reporter test-connection
+git clone https://github.com/tyghaykal/opencode-usage-reporter.git
+cd opencode-usage-reporter
+npm install          # Auto-links to .opencode/plugins/ for local testing
+npm run build
+npm test             # 6 payload compatibility tests
 ```
+
+The `postinstall` script automatically creates a symlink at `.opencode/plugins/opencode-usage-reporter` pointing to the source for local OpenCode testing.
 
 ## Configuration
 
-All settings (precedence: plugin options > config file > env vars > defaults):
+All settings (precedence: **plugin options** > **config file** > **env vars** > **defaults**):
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
@@ -72,8 +68,8 @@ All settings (precedence: plugin options > config file > env vars > defaults):
 | `enabled` | boolean | `true` | Master on/off |
 | `retry` | boolean | `true` | Queue failed sends for retry |
 | `timeoutMs` | number | `5000` | Request timeout |
-| `projectLabels` | object | `{}` | Per-project label overrides (file-only) |
-| `projects` | object | `{}` | Per-project config overrides (file-only) |
+| `projectLabels` | object | `{}` | Per-project label overrides (**file-only**) |
+| `projects` | object | `{}` | Per-project config overrides (**file-only**) |
 
 ### Config file location
 
@@ -106,13 +102,16 @@ Matches claude-usage-reporter exactly:
     "input": 1234,
     "cache_read": 800,
     "cache_write": 200,
-    "output": 450,
-    "total": 2684
+    "output": 570,
+    "total": 2804
   }
 }
 ```
 
+**Note**: `output` = `output` + `reasoning` (combined, matching claude-usage-reporter behavior).
+
 **Error payload** (failed/interrupted turn):
+
 ```json
 {
   "project": "my-repo",
@@ -137,14 +136,24 @@ opencode-usage-reporter unset <key>
 opencode-usage-reporter test-connection
 ```
 
+### Examples
+
+```bash
+opencode-usage-reporter set endpoint https://your-admin.example.com/api/usage
+opencode-usage-reporter set apiKey your-secret-key
+opencode-usage-reporter set authType Header
+opencode-usage-reporter set promptMode truncate:200
+opencode-usage-reporter test-connection
+```
+
 ## How It Works
 
 1. **Event Stream** — Subscribes to `session.step.started`, `session.step.ended`, `session.step.failed`, `session.idle`
 2. **HTTP Hooks** — Intercepts `http.response` to capture provider-returned token usage (works for ANY provider)
 3. **Deduplication** — Uses `session_id:total_tokens` turn key (same as claude-usage-reporter)
 4. **Per-model** — One payload per model bucket per turn
-4. **Queue** — Failed POSTs stored locally, retried on next startup (max 500, 3 retries each)
-5. **Prompt capture** — Fetches latest user message via `session.get()`
+5. **Queue** — Failed POSTs stored locally, retried on next startup (max 500, 3 retries each)
+6. **Prompt capture** — Fetches latest user message via `session.get()`
 
 ## Provider Compatibility
 
@@ -175,10 +184,28 @@ app.post("/api/usage", express.json(), (req, res) => {
 ## Development
 
 ```bash
-cd .opencode/plugins/opencode-usage-reporter
-bun run dev        # Watch mode
-bun run build      # Production build
-bun test           # Run tests
+npm run dev          # Watch mode (tsc --watch)
+npm run build        # Production build
+npm test             # Run 6 payload compatibility tests
+npm run link:opencode # Re-link .opencode/plugins/ if needed
+```
+
+## Project Structure
+
+```
+opencode-usage-reporter/
+├── index.ts              # Main plugin (event stream + HTTP hooks)
+├── cli.ts                # Configuration CLI
+├── src/
+│   ├── config.ts         # Config management (precedence chain)
+│   └── subagent.ts       # Subagent/sidechain tracking
+├── test/payload.test.ts  # Payload compatibility tests
+├── scripts/
+│   ├── postinstall.js    # Auto-links for local development
+│   └── link-opencode.js  # Manual link command
+├── dist/                 # Built output (published to npm)
+├── package.json
+└── tsconfig.json
 ```
 
 ## License
