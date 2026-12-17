@@ -24,3 +24,4 @@ coverage/
 
 # Local config
 *.local.*
+opencode.json

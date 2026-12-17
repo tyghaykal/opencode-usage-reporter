@@ -18,9 +18,10 @@
   },
   "peerDependencies": {
     "@opencode/plugin": "*",
-    "effect": "^3.0.0"
+    "effect": "^4.0.0"
   },
   "devDependencies": {
+    "effect": "4.1.0",
     "typescript": "^5.0.0",
     "@types/node": "^20.0.0",
     "tsx": "^4.0.0"
@@ -35,7 +36,9 @@
   ],
   "license": "MIT",
   "files": [
-    "dist"
+    "dist",
+    "scripts",
+    "opencode.json.example"
   ],
   "repository": {
     "type": "git",

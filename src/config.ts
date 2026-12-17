@@ -3,6 +3,7 @@
  * plugin options > config file > environment variables > defaults
  */
 
+import { readFileSync } from "node:fs"
 import * as FS from "node:fs/promises"
 import * as Path from "node:path"
 import * as OS from "node:os"
@@ -114,7 +115,7 @@ export function maskConfig(config: RequiredPluginConfig): RequiredPluginConfig {
 export function buildEffectiveConfig(pluginOptions: Partial<PluginConfig>): RequiredPluginConfig {
   let fileConfig: Partial<PluginConfig> = {}
   try {
-    const content = require("node:fs").readFileSync(CONFIG_FILE, "utf8")
+    const content = readFileSync(CONFIG_FILE, "utf8")
     const parsed = JSON.parse(content)
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
       fileConfig = parsed

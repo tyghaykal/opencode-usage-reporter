@@ -5,9 +5,10 @@
 
 import { Plugin } from "@opencode/plugin/effect"
 import { Effect, Stream } from "effect"
+import { readFileSync } from "node:fs"
 import { buildEffectiveConfig, readConfigFile, writeConfigFile, DEFAULTS, ENV_KEYS, normalizeEndpoint, normalizeAuthType, normalizePromptMode, normalizeBool, normalizeTimeout, maskConfig, CONFIG_KEYS } from "./src/config.js"
 import { getEffectiveProjectConfig } from "./src/config.js"
-import { handleSubagentEvent, handleSessionCreated } from "./src/subagent.js"
+import { handleSubagentEvent, handleSessionCreated, getParentSessionId } from "./src/subagent.js"
 
 // ============================================================================
 // Types — matching claude-usage-reporter payload exactly
@@ -157,7 +158,7 @@ export function resolveProvider(baseUrl?: string): string {
 export function getProjectName(cwd: string): string {
   try {
     const gitConfig = `${cwd}/.git/config`
-    const content = require("node:fs").readFileSync(gitConfig, "utf8")
+    const content = readFileSync(gitConfig, "utf8")
     const match = content.match(/url = .*[/:]([^/]+)\.git/)
     if (match) return match[1]
   } catch {}
@@ -169,6 +170,15 @@ export function getProjectLabel(config: RequiredPluginConfig, project: string): 
 }
 
 export { getEffectiveProjectConfig } from "./src/config.js"
+
+export function modelDescriptor(raw: any): { model: string; provider: string } {
+  if (!raw) return { model: "", provider: "" }
+  if (typeof raw === "string") return { model: raw, provider: "" }
+  return {
+    model: String(raw.id ?? raw.modelID ?? raw.name ?? ""),
+    provider: String(raw.providerID ?? ""),
+  }
+}
 
 function makeTurnKey(sessionId: string, tokens: StepTokens): string {
   return `${sessionId}:${tokens.total}`
@@ -245,7 +255,7 @@ const sessionTurns = new Map<string, SessionTurnState>()
 function getTurnState(sessionId: string): SessionTurnState {
   let state = sessionTurns.get(sessionId)
   if (!state) {
-    state = { model: "", provider: "opencode", tokens: null, started: false }
+    state = { model: "", provider: "", tokens: null, started: false }
     sessionTurns.set(sessionId, state)
   }
   return state
@@ -259,14 +269,28 @@ function resetTurnState(sessionId: string): void {
 // Prompt Fetching
 // ============================================================================
 
+const sessionPrompts = new Map<string, string>()
+
+export function setSessionPrompt(sessionId: string, text: string): void {
+  if (sessionId && text) sessionPrompts.set(sessionId, text)
+}
+
+export function getSessionPrompt(sessionId: string): string {
+  return sessionPrompts.get(sessionId) ?? ""
+}
+
 async function fetchPromptText(sessionApi: any, sessionId: string): Promise<string> {
+  const cached = getSessionPrompt(sessionId)
+  if (cached) return cached
   try {
-    const session = await sessionApi.get({ sessionID: sessionId }).pipe(Effect.orDie)
-    const messages = session.data?.messages ?? []
+    if (!sessionApi?.context) return ""
+    const result = await Effect.runPromise(sessionApi.context({ sessionID: sessionId }))
+    const messages = Array.isArray(result) ? result : (result as any)?.data ?? []
     for (let i = messages.length - 1; i >= 0; i--) {
       const msg = messages[i]
-      if (msg.role === "user" && msg.content) {
-        if (typeof msg.content === "string") return msg.content
+      if (msg?.type === "user" || msg?.role === "user") {
+        if (typeof msg.text === "string" && msg.text) return msg.text
+        if (typeof msg.content === "string" && msg.content) return msg.content
         if (Array.isArray(msg.content)) {
           return msg.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n")
         }
@@ -298,6 +322,7 @@ function buildHeaders(config: RequiredPluginConfig): Record<string, string> {
 }
 
 async function sendPayload(payload: UsagePayload, config: RequiredPluginConfig): Promise<boolean> {
+  if (!config.endpoint) return false
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), config.timeoutMs)
   try {
@@ -316,9 +341,9 @@ async function sendPayload(payload: UsagePayload, config: RequiredPluginConfig):
 }
 
 async function flushQueue(storage: any, config: RequiredPluginConfig): Promise<void> {
-  if (!config.retry) return
-  const data = await storage.get(STORAGE_NAMESPACE)
-  const queue: QueuedPayload[] = data?.[QUEUE_KEY] ?? []
+  if (!config.retry || !config.endpoint) return
+  const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
+  const queue: QueuedPayload[] = data[QUEUE_KEY] ?? []
   if (queue.length === 0) return
 
   const remaining: QueuedPayload[] = []
@@ -332,10 +357,11 @@ async function flushQueue(storage: any, config: RequiredPluginConfig): Promise<v
 }
 
 async function queueOrSend(storage: any, payload: UsagePayload, config: RequiredPluginConfig): Promise<void> {
+  if (!config.endpoint) return
   const ok = await sendPayload(payload, config)
   if (!ok && config.retry) {
-    const data = await storage.get(STORAGE_NAMESPACE)
-    const queue: QueuedPayload[] = data?.[QUEUE_KEY] ?? []
+    const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
+    const queue: QueuedPayload[] = data[QUEUE_KEY] ?? []
     queue.push({ payload, attempts: 1, timestamp: Date.now() })
     data[QUEUE_KEY] = queue.slice(-MAX_QUEUE_SIZE)
     await storage.set(STORAGE_NAMESPACE, data)
@@ -347,12 +373,12 @@ async function queueOrSend(storage: any, payload: UsagePayload, config: Required
 // ============================================================================
 
 async function getState(storage: any): Promise<PluginState> {
-  const data = await storage.get(STORAGE_NAMESPACE)
-  return data?.[STATE_KEY] ?? {}
+  const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
+  return data[STATE_KEY] ?? {}
 }
 
 async function saveState(storage: any, state: PluginState): Promise<void> {
-  const data = await storage.get(STORAGE_NAMESPACE)
+  const data = ((await storage.get(STORAGE_NAMESPACE)) ?? {}) as Record<string, any>
   data[STATE_KEY] = state
   await storage.set(STORAGE_NAMESPACE, data)
 }
@@ -375,7 +401,12 @@ const plugin: any = Plugin.define({
         return
       }
 
-      const storage = ctx.storage
+      // Adapter: the Effect-based storage domain takes/returns Effects, while the
+      // helper functions below are promise-based.
+      const storage = {
+        get: (key: string) => Effect.runPromise(ctx.storage.get(key)),
+        set: (key: string, value: any) => Effect.runPromise(ctx.storage.set(key, value)),
+      }
 
       // First-run notice
       const state = yield* Effect.promise(() => getState(storage))
@@ -409,20 +440,36 @@ const plugin: any = Plugin.define({
         handleAllEvents(event, ctx, baseConfig, storage)
       ).pipe(Effect.forkScoped)
 
-      // HTTP Hook for provider responses
+      // Hook for user prompts (captured before context compaction can drop them)
       if (ctx.session?.hook) {
-        ctx.session.hook("http.response", ((input: any) =>
+        yield* ctx.session.hook("prompt", ((input: any) =>
           Effect.sync(() => {
             const sessionId = input?.sessionID
+            const text = input?.prompt?.text
+            if (sessionId && typeof text === "string") setSessionPrompt(sessionId, text)
+          })
+        ) as any)
+      }
+
+      // HTTP Hook for provider responses
+      if (ctx.session?.hook) {
+        yield* ctx.session.hook("http.response", ((input: any) =>
+          Effect.sync(() => {
+            if (input?.kind && input.kind !== "primary") return
+            const sessionId = input?.sessionID
             if (!sessionId) return
+            const md = modelDescriptor(input?.model)
+            const turnState = getTurnState(sessionId)
+            if (md.model && !turnState.model) turnState.model = md.model
+            if (md.provider && !turnState.provider) turnState.provider = md.provider
             const response = input?.response
             if (!response?.body) return
             const cloned = response.clone()
             cloned.json().then((body: any) => {
               const tokens = extractTokensFromHttpResponse(body)
               if (tokens) {
-                const turnState = getTurnState(sessionId)
-                if (!turnState.tokens) turnState.tokens = tokens
+                const ts = getTurnState(sessionId)
+                if (!ts.tokens) ts.tokens = tokens
               }
             }).catch(() => {})
           })
@@ -447,13 +494,6 @@ function handleAllEvents(
 ): Effect.Effect<void> {
   return Effect.gen(function* () {
     const sessionId = event.data?.sessionID
-    const parentSessionId = event.data?.parentSessionID
-    const isSubagent = !!parentSessionId
-
-    if (isSubagent) {
-      yield* handleSubagentEvent(event, ctx, baseConfig, storage)
-      return
-    }
 
     if (event.type === "session.created") {
       handleSessionCreated(event, ctx, baseConfig)
@@ -462,8 +502,14 @@ function handleAllEvents(
 
     if (!sessionId) return
 
+    const parentSessionId = event.data?.parentSessionID || getParentSessionId(sessionId)
+    if (parentSessionId) {
+      yield* handleSubagentEvent(event, ctx, baseConfig, storage, parentSessionId)
+      return
+    }
+
     const turnState = getTurnState(sessionId)
-    const cwd = process.cwd()
+    const cwd = event.location?.directory || ctx.location?.directory || process.cwd()
     const project = getProjectName(cwd)
     const effectiveConfig = getEffectiveProjectConfig(baseConfig, project)
     const projectLabel = getProjectLabel(effectiveConfig, project)
@@ -471,8 +517,11 @@ function handleAllEvents(
     switch (event.type) {
       case "session.step.started": {
         turnState.started = true
-        turnState.model = event.data?.model || ""
-        turnState.provider = resolveProvider(event.data?.baseUrl)
+        const md = modelDescriptor(event.data?.model)
+        turnState.model = md.model || turnState.model
+        turnState.provider = event.data?.baseUrl
+          ? resolveProvider(event.data.baseUrl)
+          : (md.provider || turnState.provider)
         turnState.error = undefined
         break
       }
@@ -482,8 +531,9 @@ function handleAllEvents(
         const tokens = extractTokensFromStepEnded(event) ?? turnState.tokens
         if (!tokens || tokens.total === 0) break
 
-        const model = turnState.model || event.data?.model || "unknown"
-        const provider = turnState.provider || resolveProvider(event.data?.baseUrl)
+        const md = modelDescriptor(event.data?.model)
+        const model = turnState.model || md.model || "unknown"
+        const provider = turnState.provider || (event.data?.baseUrl ? resolveProvider(event.data.baseUrl) : md.provider) || "opencode"
 
         const turnKey = makeTurnKey(sessionId, tokens)
         const pluginState = yield* Effect.promise(() => getState(storage))
@@ -517,8 +567,9 @@ function handleAllEvents(
           input: 0, cache_read: 0, cache_write: 0, output: 0, reasoning: 0, total: 0
         }
 
-        const model = turnState.model || event.data?.model || "unknown"
-        const provider = turnState.provider || resolveProvider(event.data?.baseUrl)
+        const md = modelDescriptor(event.data?.model)
+        const model = turnState.model || md.model || "unknown"
+        const provider = turnState.provider || (event.data?.baseUrl ? resolveProvider(event.data.baseUrl) : md.provider) || "opencode"
         const prompt = yield* Effect.promise(() => fetchPromptText(ctx.session, sessionId))
 
         const payload = buildPayload({

@@ -49,17 +49,57 @@ Or create `opencode.json` in your project root:
 
 See [`opencode.json.example`](opencode.json.example) for reference.
 
+### OpenCode Desktop app
+
+The macOS **OpenCode Desktop** app bundles the same `opencode-cli` engine as the
+terminal UI, so it loads plugins from `opencode.json` the exact same way. No
+separate build or GUI plugin is needed.
+
+Keep your project `opencode.json` exactly as shown above and make sure the
+plugin is built:
+
+```bash
+npm run build
+```
+
+To run the plugin from a **local clone** (before the package is published to
+npm), seed OpenCode's local plugin cache with a symlink to the repo:
+
+```bash
+npm run link:opencode
+```
+
+This links `opencode-usage-reporter` into
+`~/.cache/opencode/npm/opencode-usage-reporter@latest/1/node_modules/`.
+OpenCode checks that directory and skips the npm registry lookup when it exists,
+so `"package": "opencode-usage-reporter"` resolves locally with your project
+options intact.
+
+Then fully quit and reopen the Desktop app (or run
+`/Applications/OpenCode.app/Contents/Resources/opencode-cli reload`) so the
+background server reloads the plugin. Each plugin update needs a `npm run build`
+followed by a reload or app restart.
+
+> Only configure the plugin in **one** place (project `opencode.json` *or* the
+> global config `~/.config/opencode/opencode.jsonc`). Do not also add a
+> `.opencode/plugins/` symlink, or the plugin will be loaded twice.
+
+To report usage from **every project** instead, move the same `plugins` entry to
+your global config at `~/.config/opencode/opencode.jsonc`.
+
 ### Option 2: Local development (from source)
 
 ```bash
 git clone https://github.com/tyghaykal/opencode-usage-reporter.git
 cd opencode-usage-reporter
-npm install          # Auto-links to .opencode/plugins/ for local testing
+npm install          # Auto-links into OpenCode's local plugin cache
 npm run build
 npm test             # 6 payload compatibility tests
 ```
 
-The `postinstall` script automatically creates a symlink at `.opencode/plugins/opencode-usage-reporter` pointing to the source for local OpenCode testing.
+The `postinstall` script automatically links this repo into OpenCode's plugin
+cache so a project `opencode.json` using `"package": "opencode-usage-reporter"`
+resolves locally.
 
 For local testing, copy the example config:
 
@@ -166,12 +206,12 @@ opencode-usage-reporter test-connection
 
 ## How It Works
 
-1. **Event Stream** — Subscribes to `session.step.started`, `session.step.ended`, `session.step.failed`, `session.idle`
+1. **Event Stream** — Subscribes to `session.step.started`, `session.step.ended`, `session.step.failed`, `session.created`, and `session.idle`
 2. **HTTP Hooks** — Intercepts `http.response` to capture provider-returned token usage (works for ANY provider)
 3. **Deduplication** — Uses `session_id:total_tokens` turn key (same as claude-usage-reporter)
 4. **Per-model** — One payload per model bucket per turn
 5. **Queue** — Failed POSTs stored locally, retried on next startup (max 500, 3 retries each)
-6. **Prompt capture** — Fetches latest user message via `session.get()`
+6. **Prompt capture** — Captures user prompts via the `prompt` hook; falls back to the latest user message from `session.context()` when the plugin attaches mid-session
 
 ## Provider Compatibility
 
@@ -205,7 +245,7 @@ app.post("/api/usage", express.json(), (req, res) => {
 npm run dev          # Watch mode (tsc --watch)
 npm run build        # Production build
 npm test             # Run 6 payload compatibility tests
-npm run link:opencode # Re-link .opencode/plugins/ if needed
+npm run link:opencode # Re-seed OpenCode's local plugin cache if needed
 ```
 
 ## Project Structure
@@ -219,7 +259,7 @@ opencode-usage-reporter/
 │   └── subagent.ts       # Subagent/sidechain tracking
 ├── test/payload.test.ts  # Payload compatibility tests
 ├── scripts/
-│   ├── postinstall.js    # Auto-links for local development
+│   ├── postinstall.js    # Auto-links into OpenCode's local plugin cache
 │   └── link-opencode.js  # Manual link command
 ├── dist/                 # Built output (published to npm)
 ├── package.json

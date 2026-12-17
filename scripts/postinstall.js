@@ -1,12 +1,20 @@
 #!/usr/bin/env node
 /**
- * Post-install script: Sets up opencode-usage-reporter for local OpenCode testing
- * - If run from root package: links source to .opencode/plugins/
+ * Post-install script: Sets up opencode-usage-reporter for local OpenCode testing.
+ *
+ * OpenCode resolves `"package": "opencode-usage-reporter"` from its local npm
+ * cache at `~/.cache/opencode/npm/opencode-usage-reporter@latest/<generation>/node_modules/`.
+ * When that directory already exists, OpenCode skips the registry install.
+ * Seeding it with a symlink to this repo lets your existing project
+ * `opencode.json` work locally before the package is published to npm.
+ *
+ * - If run from repo root: links this source into OpenCode's cache
  * - If run from node_modules (dependency): shows npm install instructions
  */
 
-import { existsSync, mkdirSync, symlinkSync, writeFileSync, rmSync } from "node:fs"
-import { join, resolve, relative } from "node:path"
+import { existsSync, mkdirSync, symlinkSync, rmSync, lstatSync } from "node:fs"
+import { homedir } from "node:os"
+import { join, resolve } from "node:path"
 
 const PKG_ROOT = resolve(import.meta.dirname, "..")
 
@@ -20,45 +28,52 @@ if (isInNodeModules) {
   process.exit(0)
 }
 
-// Root package - link source to .opencode/plugins for local development
-const SOURCE = PKG_ROOT
-const TARGET_DIR = join(PKG_ROOT, ".opencode", "plugins")
+const CACHE_ROOT = process.env.XDG_CACHE_HOME || join(homedir(), ".cache")
+const TARGET_DIR = join(
+  CACHE_ROOT,
+  "opencode",
+  "npm",
+  "opencode-usage-reporter@latest",
+  "1",
+  "node_modules"
+)
 const TARGET = join(TARGET_DIR, "opencode-usage-reporter")
 
-console.log("🔗 Setting up local OpenCode plugin link...")
+console.log("🔗 Linking opencode-usage-reporter into OpenCode's local plugin cache...")
 
 try {
   mkdirSync(TARGET_DIR, { recursive: true })
 
-  if (existsSync(TARGET)) {
+  try {
+    lstatSync(TARGET)
     rmSync(TARGET, { recursive: true, force: true })
-  }
+  } catch {}
 
-  symlinkSync(SOURCE, TARGET, "dir")
-
-  // Ensure package.json exists for OpenCode plugin discovery
-  const pluginPkg = {
-    name: "opencode-usage-reporter",
-    main: "dist/index.js",
-    types: "dist/index.d.ts"
-  }
-  writeFileSync(join(TARGET, "package.json"), JSON.stringify(pluginPkg, null, 2))
+  symlinkSync(PKG_ROOT, TARGET, "dir")
 
   console.log("✅ Local OpenCode plugin linked!")
-  console.log(`   .opencode/plugins/opencode-usage-reporter -> ${relative(TARGET_DIR, SOURCE)}`)
+  console.log(`   ${TARGET} -> ${PKG_ROOT}`)
   console.log("")
-  console.log("Add to your opencode.json:")
+  console.log("Your existing opencode.json now resolves the package locally:")
   console.log(JSON.stringify({
+    $schema: "https://opencode.ai/config.json",
     plugins: [{
-      package: "./.opencode/plugins/opencode-usage-reporter",
+      package: "opencode-usage-reporter",
       options: { endpoint: "https://your-endpoint.com/api/usage", apiKey: "your-key" }
     }]
   }, null, 2))
+  console.log("")
+  console.log("Run `npm run build` after changing TypeScript sources, then reload/restart OpenCode Desktop.")
 
+  if (!existsSync(join(PKG_ROOT, "dist", "index.js"))) {
+    console.log("")
+    console.log("⚠️  dist/index.js not found yet — run `npm run build` before starting OpenCode.")
+  }
 } catch (err) {
-  console.error("❌ Failed to create symlink:", err.message)
+  console.error("❌ Failed to link plugin:", err.message)
   console.log("")
   console.log("Manual setup:")
-  console.log(`  ln -s ${SOURCE} ${TARGET}`)
+  console.log(`  mkdir -p "${TARGET_DIR}"`)
+  console.log(`  ln -sfn "${PKG_ROOT}" "${TARGET}"`)
   process.exit(1)
 }

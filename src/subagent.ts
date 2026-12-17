@@ -4,20 +4,27 @@
 
 import { Effect } from "effect"
 import type { StepTokens, RequiredPluginConfig, UsagePayload } from "../index.js"
-import { buildPayload, getProjectName, getProjectLabel, extractTokensFromStepEnded, getEffectiveProjectConfig, resolveProvider, applyPromptMode } from "../index.js"
+import { buildPayload, getProjectName, getProjectLabel, extractTokensFromStepEnded, getEffectiveProjectConfig, resolveProvider, applyPromptMode, modelDescriptor, getSessionPrompt } from "../index.js"
 
 interface SubagentState {
   seenCount: number
   sessionId: string
   cwd: string
+  model: string
+  provider: string
 }
 
 const subagentStates = new Map<string, SubagentState>()
+const childToParent = new Map<string, string>()
 
-function getSubagentState(sessionId: string): SubagentState {
+export function getParentSessionId(sessionId: string): string | undefined {
+  return childToParent.get(sessionId)
+}
+
+function getSubagentState(sessionId: string, cwd = process.cwd()): SubagentState {
   let state = subagentStates.get(sessionId)
   if (!state) {
-    state = { seenCount: 0, sessionId, cwd: process.cwd() }
+    state = { seenCount: 0, sessionId, cwd, model: "", provider: "" }
     subagentStates.set(sessionId, state)
   }
   return state
@@ -27,16 +34,26 @@ export function handleSubagentEvent(
   event: any,
   ctx: any,
   baseConfig: RequiredPluginConfig,
-  storage: any
+  storage: any,
+  parentSessionIdOverride?: string
 ): Effect.Effect<void> {
   return Effect.gen(function* () {
     const sessionId = event.data?.sessionID
-    const parentSessionId = event.data?.parentSessionID
+    const parentSessionId = event.data?.parentSessionID || parentSessionIdOverride
     if (!sessionId || !parentSessionId) return
 
-    const subagentState = getSubagentState(parentSessionId)
+    const cwd = event.location?.directory || ctx.location?.directory || process.cwd()
+    const subagentState = getSubagentState(parentSessionId, cwd)
 
     switch (event.type) {
+      case "session.step.started": {
+        const md = modelDescriptor(event.data?.model)
+        if (md.model) subagentState.model = md.model
+        if (event.data?.baseUrl) subagentState.provider = resolveProvider(event.data.baseUrl)
+        else if (md.provider) subagentState.provider = md.provider
+        break
+      }
+
       case "session.step.ended": {
         const tokens = extractTokensFromStepEnded(event)
         if (!tokens || tokens.total === 0) break
@@ -54,6 +71,7 @@ export function handleSubagentEvent(
 
         const prompt = yield* Effect.promise(() => fetchSubagentPrompt(ctx.session, sessionId))
 
+        const md = modelDescriptor(event.data?.model)
         const payload: UsagePayload = {
           project,
           project_label: projectLabel,
@@ -67,8 +85,8 @@ export function handleSubagentEvent(
             output: tokens.output + tokens.reasoning,
             total: tokens.total,
           },
-          model: event.data?.model || "subagent",
-          provider: "subagent",
+          model: subagentState.model || md.model || "subagent",
+          provider: subagentState.provider || md.provider || "subagent",
           user: effectiveConfig.user,
         }
 
@@ -80,21 +98,22 @@ export function handleSubagentEvent(
 }
 
 async function getPluginState(storage: any) {
-  const data = await storage.get("opencode-usage-reporter")
-  return data?.["state"] ?? {}
+  const data = ((await storage.get("opencode-usage-reporter")) ?? {}) as Record<string, any>
+  return data["state"] ?? {}
 }
 
 async function savePluginState(storage: any, state: any) {
-  const data = await storage.get("opencode-usage-reporter")
+  const data = ((await storage.get("opencode-usage-reporter")) ?? {}) as Record<string, any>
   data["state"] = state
   await storage.set("opencode-usage-reporter", data)
 }
 
 async function queueOrSendStorage(storage: any, payload: UsagePayload, config: RequiredPluginConfig) {
+  if (!config.endpoint) return
   const ok = await sendPayloadDirect(payload, config)
   if (!ok && config.retry) {
-    const data = await storage.get("opencode-usage-reporter")
-    const queue = data?.["queue"] ?? []
+    const data = ((await storage.get("opencode-usage-reporter")) ?? {}) as Record<string, any>
+    const queue = data["queue"] ?? []
     queue.push({ payload, attempts: 1, timestamp: Date.now() })
     data["queue"] = queue.slice(-500)
     await storage.set("opencode-usage-reporter", data)
@@ -102,6 +121,7 @@ async function queueOrSendStorage(storage: any, payload: UsagePayload, config: R
 }
 
 async function sendPayloadDirect(payload: UsagePayload, config: RequiredPluginConfig): Promise<boolean> {
+  if (!config.endpoint) return false
   const headers: Record<string, string> = { "Content-Type": "application/json" }
   switch (config.authType) {
     case "Bearer": if (config.apiKey) headers.Authorization = `Bearer ${config.apiKey}`; break
@@ -124,12 +144,17 @@ async function sendPayloadDirect(payload: UsagePayload, config: RequiredPluginCo
 }
 
 async function fetchSubagentPrompt(sessionApi: any, sessionId: string): Promise<string> {
+  const cached = getSessionPrompt(sessionId)
+  if (cached) return cached
   try {
-    const session = await sessionApi.get({ sessionID: sessionId }).pipe(Effect.orDie)
-    const messages = session.data?.messages ?? []
-    for (const msg of messages) {
-      if (msg.role === "user" && msg.content) {
-        if (typeof msg.content === "string") return msg.content
+    if (!sessionApi?.context) return ""
+    const result = await Effect.runPromise(sessionApi.context({ sessionID: sessionId }))
+    const messages = Array.isArray(result) ? result : (result as any)?.data ?? []
+    for (let i = messages.length - 1; i >= 0; i--) {
+      const msg = messages[i]
+      if (msg?.type === "user" || msg?.role === "user") {
+        if (typeof msg.text === "string" && msg.text) return msg.text
+        if (typeof msg.content === "string" && msg.content) return msg.content
         if (Array.isArray(msg.content)) {
           return msg.content.filter((b: any) => b.type === "text").map((b: any) => b.text).join("\n")
         }
@@ -145,8 +170,9 @@ export function handleSessionCreated(
   _baseConfig: RequiredPluginConfig
 ): void {
   const sessionId = event.data?.sessionID
-  const parentSessionId = event.data?.parentSessionID
+  const parentSessionId = event.data?.parentID ?? event.data?.parentSessionID
   if (sessionId && parentSessionId) {
-    getSubagentState(parentSessionId)
+    childToParent.set(sessionId, parentSessionId)
+    getSubagentState(parentSessionId, event.location?.directory || event.data?.location?.directory)
   }
 }
