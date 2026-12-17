@@ -16,6 +16,90 @@ tracker.
 
 ---
 
+## Installation
+
+There are three ways to install the plugin. Use only **one** of them — loading
+multiple copies of the plugin will cause duplicate usage entries.
+
+### Option A — Project install from npm (recommended)
+
+Install the package in your project:
+
+```bash
+npm install -D opencode-usage-reporter
+```
+
+Then add the `plugins` entry from [Quick start](#quick-start) below to your
+project's `opencode.json`. The plugin resolves
+`"package": "opencode-usage-reporter"` from your project dependencies.
+
+### Option B — Global install (report every project)
+
+To report usage from **every project** opened in OpenCode Desktop, add the same
+entry to your global OpenCode config:
+
+- **macOS / Linux:** `~/.config/opencode/opencode.jsonc`
+- **Windows:** `%USERPROFILE%\.config\opencode\opencode.jsonc`
+
+```jsonc
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "opencode-usage-reporter",
+      "options": {
+        "endpoint": "http://127.0.0.1:38080/api/usage",
+        "apiKey": "your-api-key"
+      }
+    }
+  ]
+}
+```
+
+Then reload or restart OpenCode Desktop.
+
+### Option C — Local clone (using from source)
+
+Use this before the package is published, or while developing the plugin.
+
+```bash
+git clone https://github.com/tyghaykal/opencode-usage-reporter.git
+cd opencode-usage-reporter
+npm install
+npm run build
+npm run link:opencode
+```
+
+`npm run link:opencode` links the repo into OpenCode's local plugin cache:
+
+**macOS / Linux:**
+
+```text
+~/.cache/opencode/npm/opencode-usage-reporter@latest/1/node_modules/opencode-usage-reporter
+```
+
+**Windows:**
+
+```text
+%USERPROFILE%\.cache\opencode\npm\opencode-usage-reporter@latest\1\node_modules\opencode-usage-reporter
+```
+
+OpenCode checks this cache directory first and skips downloading the package,
+so your existing project `opencode.json` with
+`"package": "opencode-usage-reporter"` works locally without publishing to npm.
+The link script creates a directory symlink on macOS/Linux and a junction on
+Windows, so no Developer Mode or Administrator privileges are required on
+Windows.
+
+Then add the plugin entry to your project's `opencode.json`, or reuse your
+existing one, and reload OpenCode Desktop.
+
+> **Important:** Do not also add a `.opencode/plugins/opencode-usage-reporter`
+> symlink or a second config entry. Only one config location should list the
+> plugin.
+
+---
+
 ## Platform support
 
 This plugin supports **macOS, Linux, and Windows**.
@@ -143,90 +227,6 @@ opencode-usage-reporter test-connection
 
 > **Using a local clone instead of npm?** Jump to
 > [Option C — Local clone](#option-c--local-clone-using-from-source).
-
----
-
-## Installation
-
-There are three ways to install the plugin. Use only **one** of them — loading
-multiple copies of the plugin will cause duplicate usage entries.
-
-### Option A — Project install from npm (recommended)
-
-Install the package in your project:
-
-```bash
-npm install -D opencode-usage-reporter
-```
-
-Then add the `plugins` entry from [Quick start](#quick-start) to your project's
-`opencode.json`. The plugin resolves `"package": "opencode-usage-reporter"`
-from your project dependencies.
-
-### Option B — Global install (report every project)
-
-To report usage from **every project** opened in OpenCode Desktop, add the same
-entry to your global OpenCode config:
-
-- **macOS / Linux:** `~/.config/opencode/opencode.jsonc`
-- **Windows:** `%USERPROFILE%\.config\opencode\opencode.jsonc`
-
-```jsonc
-{
-  "$schema": "https://opencode.ai/config.json",
-  "plugins": [
-    {
-      "package": "opencode-usage-reporter",
-      "options": {
-        "endpoint": "http://127.0.0.1:38080/api/usage",
-        "apiKey": "your-api-key"
-      }
-    }
-  ]
-}
-```
-
-Then reload or restart OpenCode Desktop.
-
-### Option C — Local clone (using from source)
-
-Use this before the package is published, or while developing the plugin.
-
-```bash
-git clone https://github.com/tyghaykal/opencode-usage-reporter.git
-cd opencode-usage-reporter
-npm install
-npm run build
-npm run link:opencode
-```
-
-`npm run link:opencode` links the repo into OpenCode's local plugin cache:
-
-**macOS / Linux:**
-
-```text
-~/.cache/opencode/npm/opencode-usage-reporter@latest/1/node_modules/opencode-usage-reporter
-```
-
-**Windows:**
-
-```text
-%USERPROFILE%\.cache\opencode\npm\opencode-usage-reporter@latest\1\node_modules\opencode-usage-reporter
-```
-
-OpenCode checks this cache directory first and skips downloading the package,
-so your existing project `opencode.json` with
-`"package": "opencode-usage-reporter"` works locally without publishing to npm.
-The link script creates a directory symlink on macOS/Linux and a junction on
-Windows, so no Developer Mode or Administrator privileges are required on
-Windows.
-
-Then add the plugin entry to your project's `opencode.json`, or reuse your
-existing one, and reload OpenCode Desktop.
-
-> **Important:** Do not also add a `.opencode/plugins/opencode-usage-reporter`
-> symlink or a second config entry. Only one config location should list the
-> plugin.
 
 ---
 
