@@ -1,0 +1,12 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "plugins": [
+    {
+      "package": "opencode-usage-reporter",
+      "options": {
+        "endpoint": "https://your-admin.example.com/api/usage",
+        "apiKey": "your-team-api-key"
+      }
+    }
+  ]
+}
