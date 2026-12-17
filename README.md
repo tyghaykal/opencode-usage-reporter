@@ -245,6 +245,8 @@ After changing plugin code or configuration:
      `/Applications/OpenCode.app/Contents/Resources/opencode-cli reload`
    - Or fully quit and reopen OpenCode Desktop
 3. If the plugin still isn't picked up, fully quit and reopen OpenCode Desktop
+   (reload can reuse the already-loaded plugin module, so a full quit/reopen is
+   required after changing plugin code)
 
 For local development, the plugin entry point is `dist/index.js`, so **always
 run `npm run build` after editing TypeScript files**.
@@ -581,9 +583,10 @@ app.post("/api/usage", express.json(), (req, res) => {
 
 ### Changes to plugin code aren't taking effect
 
-Run `npm run build`, then reload OpenCode Desktop or fully quit and reopen it on
-macOS, Linux, or Windows. If you still see old behavior, fully quit and reopen
-the desktop app.
+Run `npm run build`, then **fully quit and reopen OpenCode Desktop** on macOS,
+Linux, or Windows. `opencode-cli reload` refreshes configuration, but it can
+keep the previously imported plugin module cached; a full quit/reopen loads the
+new `dist/` build.
 
 ---
 
