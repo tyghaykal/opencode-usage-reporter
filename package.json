@@ -1,0 +1,46 @@
+{
+  "name": "opencode-usage-reporter",
+  "version": "1.0.0",
+  "description": "1:1 payload-compatible OpenCode usage reporter matching claude-usage-reporter format. Works with ANY provider (Go, BYOK, custom endpoints).",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "opencode-usage-reporter": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "npx tsx test/payload.test.ts",
+    "prepublishOnly": "npm run build"
+  },
+  "peerDependencies": {
+    "@opencode/plugin": "*",
+    "effect": "^3.0.0"
+  },
+  "devDependencies": {
+    "typescript": "^5.0.0",
+    "@types/node": "^20.0.0",
+    "tsx": "^4.0.0"
+  },
+  "keywords": [
+    "opencode",
+    "plugin",
+    "usage",
+    "reporter",
+    "tokens",
+    "claude-usage-reporter"
+  ],
+  "license": "MIT",
+  "files": [
+    "dist"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/tyghaykal/opencode-usage-reporter.git"
+  },
+  "bugs": {
+    "url": "https://github.com/tyghaykal/opencode-usage-reporter/issues"
+  },
+  "homepage": "https://github.com/tyghaykal/opencode-usage-reporter#readme"
+}
